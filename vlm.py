@@ -71,6 +71,8 @@ NEXTCLOUD_UPLOAD_INTERVAL = 600  # Nextcloud への画像送信間隔 (秒: 10�
 CHANGE_THRESHOLD = 200000
 CONFIDENCE_THRESHOLD = 80
 UPLOAD_QUEUE_MAXSIZE = 20
+SAME_ID_PAUSE_COUNT = 2  # 0以外の同じ推定IDが連続したときに推定を一時停止する回数
+SAME_ID_PAUSE_SECONDS = 3600  # 同一ID連続時の推定停止時間 (秒: 1時間)
 
 GAME_MAP = {"0": "何もしてない"}
 
@@ -502,10 +504,21 @@ def put_latest_frame(inference_queue, frame):
                 pass
 
 
+def update_same_id_streak(analog_id, last_non_zero_id, consecutive_count):
+    """0以外の同じ推定IDが連続した回数を更新して (last_id, count) を返す"""
+    if not analog_id or analog_id == "0":
+        return None, 0
+    if analog_id == last_non_zero_id:
+        return last_non_zero_id, consecutive_count + 1
+    return analog_id, 1
+
+
 def inference_worker(inference_queue, stop_event, client, config, prompt):
     """画像変化検出〜推定〜結果通知を独立して実行するワーカースレッド"""
     http_session = requests.Session()
     previous_frame = None
+    last_non_zero_id = None
+    consecutive_same_id = 0
 
     while not stop_event.is_set():
         try:
@@ -553,8 +566,21 @@ def inference_worker(inference_queue, stop_event, client, config, prompt):
                 inference_running=False,
             )
 
-            # 10. 監視の再開
+            # 10. 監視の再開（0以外の同じIDが規定回数続いたら推定のみ一時停止）
             previous_frame = current_frame
+            last_non_zero_id, consecutive_same_id = update_same_id_streak(
+                analog_id, last_non_zero_id, consecutive_same_id
+            )
+            if consecutive_same_id >= SAME_ID_PAUSE_COUNT:
+                print(
+                    f"⏸️ 0以外の同じ推定ID ({analog_id}) が {consecutive_same_id} 回連続したため、"
+                    f"推定を {SAME_ID_PAUSE_SECONDS // 60} 分間停止します（画像取得・Nextcloud送信は継続）"
+                )
+                last_non_zero_id = None
+                consecutive_same_id = 0
+                if stop_event.wait(SAME_ID_PAUSE_SECONDS):
+                    break
+                print("▶️ 推定の一時停止が終了しました。監視を再開します")
 
         except Exception as e:
             print("推定処理エラー:", e)
