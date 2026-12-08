@@ -84,12 +84,14 @@ def load_config():
     """環境変数を読み込み、必須項目の設定を確認する"""
     load_dotenv()
 
+    nextcloud_username = os.getenv("NEXTCLOUD_USERNAME") or ""
     config = {
         "host_api_url": os.getenv("API_URL"),
         "gemini_api_key": os.getenv("GEMINI_API_KEY"),
         "analog_events_api_url": os.getenv("ANALOG_EVENTS_API_URL"),
         "nextcloud_url": (os.getenv("NEXTCLOUD_URL") or "").rstrip("/"),
-        "nextcloud_username": os.getenv("NEXTCLOUD_USERNAME") or "",
+        "nextcloud_username": nextcloud_username,
+        "nextcloud_user_id": os.getenv("NEXTCLOUD_USER_ID") or nextcloud_username,
         "nextcloud_app_password": os.getenv("NEXTCLOUD_APP_PASSWORD") or "",
         "nextcloud_upload_dir": (os.getenv("NEXTCLOUD_UPLOAD_DIR") or "").strip("/"),
     }
@@ -238,7 +240,7 @@ def has_changed(prev_frame, current_frame, threshold=CHANGE_THRESHOLD):
 
 def build_nextcloud_base_url(config):
     """Nextcloud WebDAV のユーザーファイルルート URL を生成する"""
-    encoded_user = quote(config["nextcloud_username"], safe="")
+    encoded_user = quote(config["nextcloud_user_id"], safe="")
     return f"{config['nextcloud_url']}/remote.php/dav/files/{encoded_user}"
 
 
